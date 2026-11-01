@@ -485,77 +485,206 @@ export default function instagram(obj) {
         } catch {}
     }
 
-    async function getStory(username, id) {
-        const cookie = getCookie('instagram');
-        if (!cookie) return { error: "link.unsupported" };
-
-        const userId = await usernameToId(username, cookie);
-        if (!userId) return { error: "fetch.empty" };
-
-        const dtsgId = await findDtsgId(cookie);
-
-        const url = new URL('https://www.instagram.com/api/graphql/');
-        const requestData = {
-            fb_dtsg: dtsgId,
-            jazoest: '26438',
-            variables: JSON.stringify({
-                reel_ids_arr : [ userId ],
-            }),
-            server_timestamps: true,
-            doc_id: '25317500907894419'
-        };
-
-        let media;
+    async function requestStoryFromHTML(url, targetStoryId) {
         try {
-            const data = (await request(url, cookie, 'POST', requestData));
-            media = data?.data?.xdt_api__v1__feed__reels_media?.reels_media?.find(m => m.id === userId);
+            const res = await fetch(url, {
+                headers: embedHeaders,
+                dispatcher
+            });
+            if (!res || !res.ok) return;
+
+            const html = await res.text();
+            if (!html) return;
+
+            const scripts = html.match(/<script type="application\/json"[^>]*data-sjs>([\s\S]*?)<\/script>/g) || [];
+            let allItems = [];
+            for (const script of scripts) {
+                const jsonText = script.replace(/<script[^>]*>/, '').replace(/<\/script>$/, '');
+                try {
+                    const data = JSON.parse(jsonText);
+                    const findItems = (obj) => {
+                        if (!obj || typeof obj !== 'object') return [];
+                        let items = [];
+                        if (obj.pk || obj.__typename === 'XDTMediaDict') {
+                            items.push(obj);
+                        }
+                        for (const key of Object.keys(obj)) {
+                            if (Array.isArray(obj[key])) {
+                                for (const child of obj[key]) {
+                                    items = items.concat(findItems(child));
+                                }
+                            } else if (typeof obj[key] === 'object') {
+                                items = items.concat(findItems(obj[key]));
+                            }
+                        }
+                        return items;
+                    };
+                    const items = findItems(data);
+                    if (items.length) {
+                        allItems = allItems.concat(items);
+                    }
+                } catch {}
+            }
+
+            if (allItems.length) {
+                const mediaItems = allItems.filter(i => i.video_versions || i.image_versions2);
+                if (targetStoryId) {
+                    const match = mediaItems.find(i => String(i.pk) === String(targetStoryId) || String(i.id).startsWith(String(targetStoryId)));
+                    if (match) return match;
+                }
+                return mediaItems[0] || allItems[0];
+            }
         } catch {}
-
-        const item = media.items.find(m => m.pk === id);
-        if (!item) return { error: "fetch.empty" };
-
-        if (item.video_versions) {
-            const video = item.video_versions.reduce((a, b) => a.width * a.height < b.width * b.height ? b : a)
-            return {
-                urls: video.url,
-                filename: `instagram_${id}.mp4`,
-                audioFilename: `instagram_${id}_audio`,
-                width: video.width,
-                height: video.height,
-                thumbnail: item.image_versions2?.candidates?.[0]?.url,
-                duration: extractIgDuration(video.url),
-            }
-        }
-
-        if (item.image_versions2?.candidates) {
-            return {
-                urls: item.image_versions2.candidates[0].url,
-                isPhoto: true,
-                filename: `instagram_${id}.jpg`,
-            }
-        }
-
-        return { error: "link.unsupported" };
     }
 
-    const { postId, shareId, storyId, username, alwaysProxy } = obj;
+    async function requestReelsMedia(reelId, { cookie, token } = {}) {
+        const url = new URL('https://i.instagram.com/api/v1/feed/reels_media/');
+        url.searchParams.set('reel_ids', reelId);
+
+        return fetch(url, {
+            headers: {
+                ...mobileHeaders,
+                ...( token && { authorization: `Bearer ${token}` } ),
+                cookie
+            },
+            dispatcher
+        }).then(r => r.json()).catch(() => {});
+    }
+
+    async function getStory({ username, storyId, highlightId, originalUrl, alwaysProxy } = {}) {
+        const cookie = getCookie('instagram');
+        const bearer = getCookie('instagram_bearer');
+        const token = bearer?.values()?.token;
+
+        // 1. Try extracting preloaded SSR data from HTML (works without cookies for highlights /s/!)
+        const targetUrl = originalUrl || (highlightId ? `https://www.instagram.com/stories/highlights/${highlightId}/` : (username && storyId ? `https://www.instagram.com/stories/${username}/${storyId}/` : null));
+        if (targetUrl) {
+            const htmlItem = await requestStoryFromHTML(targetUrl, storyId);
+            if (htmlItem) {
+                const res = extractNewPost(htmlItem, htmlItem.pk || storyId || highlightId, alwaysProxy);
+                if (res) return res;
+            }
+        }
+
+        // 2. If we have a direct storyId (media_id), try direct mobile media API first
+        if (storyId) {
+            let data;
+            if (token) data = await requestMobileApi(storyId, { token });
+            if (!data && cookie) data = await requestMobileApi(storyId, { cookie });
+            if (!data) data = await requestMobileApi(storyId);
+
+            if (data?.image_versions2 || data?.video_versions) {
+                const res = extractNewPost(data, storyId, alwaysProxy);
+                if (res) return res;
+            }
+        }
+
+        // 2. If we have highlightId or userId, try reels_media endpoint
+        let reelId = highlightId ? `highlight:${highlightId}` : null;
+        if (!reelId && username && cookie) {
+            const userId = await usernameToId(username, cookie);
+            if (userId) reelId = userId;
+        }
+
+        if (reelId) {
+            const reelsData = await requestReelsMedia(reelId, { cookie, token });
+            const reel = reelsData?.reels?.[reelId];
+            const items = reel?.items;
+            if (items && items.length) {
+                let item;
+                if (storyId) {
+                    item = items.find(m => m.pk === storyId || String(m.id).startsWith(storyId));
+                }
+                item ??= items[0];
+
+                if (item) {
+                    const res = extractNewPost(item, item.pk || storyId || highlightId, alwaysProxy);
+                    if (res) return res;
+                }
+            }
+        }
+
+        // 3. Fallback to web GraphQL API if we have cookie and username
+        if (username && storyId && cookie) {
+            const userId = await usernameToId(username, cookie);
+            if (userId) {
+                const dtsgId = await findDtsgId(cookie);
+                if (dtsgId) {
+                    const url = new URL('https://www.instagram.com/api/graphql/');
+                    const requestData = {
+                        fb_dtsg: dtsgId,
+                        jazoest: '26438',
+                        variables: JSON.stringify({
+                            reel_ids_arr: [ userId ],
+                        }),
+                        server_timestamps: true,
+                        doc_id: '25317500907894419'
+                    };
+
+                    try {
+                        const data = await request(url, cookie, 'POST', requestData);
+                        const media = data?.data?.xdt_api__v1__feed__reels_media?.reels_media?.find(m => m.id === userId);
+                        const item = media?.items?.find(m => m.pk === storyId);
+                        if (item) {
+                            const res = extractNewPost(item, storyId, alwaysProxy);
+                            if (res) return res;
+                        }
+                    } catch {}
+                }
+            }
+        }
+
+        return { error: "fetch.empty" };
+    }
+
+    const { postId, shareId, storyId, storyMediaId, highlightId, username, alwaysProxy, url } = obj;
+
+    let resolvedHighlightId = highlightId;
+    let resolvedStoryId = storyId || (storyMediaId ? storyMediaId.split('_')[0] : undefined);
 
     if (shareId) {
-        return resolveRedirectingURL(
-            `https://www.instagram.com/share/${shareId}/`,
-            dispatcher,
-            // for some reason instagram decides to return HTML
-            // instead of a redirect when requesting with a normal
-            // browser user-agent
-            {'User-Agent': 'curl/7.88.1'}
-        ).then(match => instagram({
-            ...obj, ...match,
-            shareId: undefined
-        }));
+        let isSLink = !!resolvedStoryId;
+        try {
+            const decoded = Buffer.from(shareId, 'base64').toString('utf8');
+            if (decoded.startsWith('highlight:')) {
+                resolvedHighlightId = decoded.replace('highlight:', '');
+                isSLink = true;
+            }
+        } catch {}
+
+        if (!resolvedStoryId && url?.searchParams) {
+            const smId = url.searchParams.get('story_media_id');
+            if (smId) {
+                resolvedStoryId = smId.split('_')[0];
+                isSLink = true;
+            }
+        }
+
+        if (!isSLink) {
+            return resolveRedirectingURL(
+                `https://www.instagram.com/share/${shareId}/`,
+                dispatcher,
+                // for some reason instagram decides to return HTML
+                // instead of a redirect when requesting with a normal
+                // browser user-agent
+                {'User-Agent': 'curl/7.88.1'}
+            ).then(match => instagram({
+                ...obj, ...match,
+                shareId: undefined
+            }));
+        }
     }
 
     if (postId) return getPost(postId, alwaysProxy);
-    if (username && storyId) return getStory(username, storyId);
+    if (resolvedStoryId || resolvedHighlightId || (username && storyId)) {
+        return getStory({
+            username,
+            storyId: resolvedStoryId || storyId,
+            highlightId: resolvedHighlightId,
+            originalUrl: url?.href || (typeof url === 'string' ? url : undefined),
+            alwaysProxy
+        });
+    }
 
     return { error: "fetch.empty" }
 }

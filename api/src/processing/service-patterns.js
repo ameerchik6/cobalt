@@ -19,8 +19,9 @@ export const testers = {
 
     "instagram": pattern =>
         pattern.postId?.length <= 48 ||
-        pattern.shareId?.length <= 16 ||
-        (pattern.username?.length <= 30 && pattern.storyId?.length <= 24),
+        pattern.shareId?.length <= 64 ||
+        pattern.highlightId?.length <= 32 ||
+        (pattern.username?.length <= 30 && (pattern.storyId?.length <= 24 || !pattern.storyId)),
 
     "likee": pattern =>
         pattern.id?.length <= 32,

@@ -208,6 +208,7 @@ export default async function match({ host, patternMatch, params, authType, retr
             case "instagram":
                 r = await instagram({
                     ...patternMatch,
+                    url: params.url,
                     quality: params.videoQuality,
                     alwaysProxy: params.alwaysProxy,
                     dispatcher

@@ -42,7 +42,12 @@ export const services = {
             "tv/:postId",
             "reel/:postId",
             "reels/:postId",
+            "stories/highlights/:highlightId?story_media_id=:storyMediaId",
+            "stories/highlights/:highlightId",
             "stories/:username/:storyId",
+            "stories/:username",
+            "s/:shareId?story_media_id=:storyMediaId",
+            "s/:shareId",
 
             /*
                 share & username links use the same url pattern,

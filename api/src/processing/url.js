@@ -165,6 +165,11 @@ function cleanURL(url) {
                 limitQuery('post_id');
             }
             break;
+        case "instagram":
+            if (url.searchParams.get('story_media_id')) {
+                limitQuery('story_media_id');
+            }
+            break;
     }
 
     if (stripQuery) {
