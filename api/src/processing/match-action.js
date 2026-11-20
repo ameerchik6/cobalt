@@ -178,7 +178,9 @@ export default async function({
 
                 case "vk":
                 case "tiktok":
-                    if (r.subtitles) {
+                    if (r.isTikTokHD) {
+                        responseType = "redirect";
+                    } else if (r.subtitles) {
                         params = { type: "remux" };
                     } else if (Array.isArray(r.urls)) {
                         params = { type: "merge" };
@@ -297,8 +299,10 @@ export default async function({
             try {
                 const enriched = await enrichMetadata(url, r);
                 r.thumbnail = r.thumbnail || enriched.thumbnail;
-                r.width = r.width || enriched.width;
-                r.height = r.height || enriched.height;
+                if (!r.skipDimensionEnrichment) {
+                    r.width = r.width || enriched.width;
+                    r.height = r.height || enriched.height;
+                }
                 r.duration = r.duration || enriched.duration;
             } catch {}
         }

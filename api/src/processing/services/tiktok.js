@@ -5,6 +5,7 @@ import { cobaltUserAgent } from "../../config.js";
 import { updateCookie } from "../cookie/manager.js";
 import { createStream } from "../../stream/manage.js";
 import { convertLanguageCode } from "../../misc/language-codes.js";
+import { getTikTokHD } from "../helpers/tiktok-hd.js";
 
 const shortDomain = "https://vt.tiktok.com/";
 
@@ -31,6 +32,11 @@ export default async function(obj) {
         }
     }
     if (!postId) return { error: "fetch.short_link" };
+
+    if (!obj.isAudioOnly && !obj.subtitleLang && obj.h265 && !obj.alwaysProxy) {
+        const hd = await getTikTokHD(postId);
+        if (hd) return hd;
+    }
 
     // should always be /video/, even for photos
     const res = await fetch(`https://www.tiktok.com/@i/video/${postId}`, {
