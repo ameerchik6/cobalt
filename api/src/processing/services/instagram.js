@@ -3,6 +3,7 @@ import { resolveRedirectingURL } from "../url.js";
 import { genericUserAgent } from "../../config.js";
 import { createStream } from "../../stream/manage.js";
 import { getCookie, updateCookie } from "../cookie/manager.js";
+import { getInstagramSnapinsta } from "../helpers/instagram-snapinsta.js";
 
 // Instagram CDN URLs contain efg base64url JSON with duration_s
 const extractIgDuration = (url) => {
@@ -429,6 +430,9 @@ export default function instagram(obj) {
     }
 
     async function getPost(id, alwaysProxy) {
+        const snapinsta = await getInstagramSnapinsta(id, { alwaysProxy, dispatcher });
+        if (snapinsta) return snapinsta;
+
         const hasData = (data) => data
                                     && (data?.gql_data?.xdt_shortcode_media != null
                                         || data?.gql_data?.shortcode_media != null
