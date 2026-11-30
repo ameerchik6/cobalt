@@ -319,6 +319,7 @@ const tryFallback = async (o, quality) => {
             const fallback = await getDownloadUrl(o.id, { quality: q });
             return {
                 type: "proxy",
+                service: "youtube-fallback",
                 urls: fallback.url,
                 thumbnail: fallback.thumbnail,
                 width: fallback.width,

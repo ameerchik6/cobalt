@@ -113,8 +113,8 @@ async function handleGenericStream(streamInfo, res) {
     try {
         const fileResponse = await request(streamInfo.url, {
             headers: {
-                ...getHeaders(streamInfo.service),
                 ...Object.fromEntries(streamInfo.headers),
+                ...getHeaders(streamInfo.service),
                 host: undefined
             },
             dispatcher: streamInfo.dispatcher,
@@ -134,6 +134,9 @@ async function handleGenericStream(streamInfo, res) {
         }
 
         if (fileResponse.statusCode < 200 || fileResponse.statusCode > 299) {
+            let upstreamHost = "";
+            try { upstreamHost = new URL(streamInfo.url).hostname; } catch {}
+            console.error(`[internalStream] ${streamInfo.service} HTTP ${fileResponse.statusCode} from ${upstreamHost}`);
             return cleanup();
         }
 

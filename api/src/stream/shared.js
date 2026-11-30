@@ -17,6 +17,11 @@ const serviceHeaders = {
         referer: 'https://www.youtube.com',
         DNT: '?1'
     },
+    "youtube-fallback": {
+        'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36',
+        origin: 'https://frame.y2meta-uk.com',
+        referer: 'https://frame.y2meta-uk.com/',
+    },
     vk: {
         'user-agent': vkClientAgent
     },

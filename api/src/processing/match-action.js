@@ -141,7 +141,7 @@ export default async function({
                     break;
 
                 case "youtube":
-                    params = { type: r.type };
+                    params = { type: r.type, ...(r.service && { service: r.service }) };
                     break;
 
                 case "reddit":
