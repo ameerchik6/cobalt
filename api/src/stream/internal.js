@@ -6,7 +6,7 @@ import { handleHlsPlaylist, isHlsResponse, probeInternalHLSTunnel } from "./inte
 const CHUNK_SIZE = BigInt(8e6); // 8 MB
 const min = (a, b) => a < b ? a : b;
 
-const serviceNeedsChunks = new Set(["youtube", "vk"]);
+const serviceNeedsChunks = new Set(["youtube", "vk", "bilibili"]);
 
 async function* readChunks(streamInfo, size) {
     let read = 0n, chunksSinceTransplant = 0;
@@ -76,7 +76,7 @@ async function handleChunkedStream(streamInfo, res) {
 
         const size = BigInt(req.headers.get('content-length') || 0);
 
-        if (req.status !== 200 || !size) {
+        if (![200, 206].includes(req.status) || !size) {
             globalThis.FORCE_RESET_INNERTUBE_PLAYER = true;
             // sources that don't report a content-length (e.g. the youtube
             // cnv.cx fallback tunnel) can't be fetched in chunks, so we
@@ -95,10 +95,16 @@ async function handleChunkedStream(streamInfo, res) {
 
         const stream = Readable.from(generator);
 
-        for (const headerName of ['content-type', 'content-length']) {
-            const headerValue = req.headers.get(headerName);
-            if (headerValue) res.setHeader(headerName, headerValue);
+        const contentType = req.headers.get('content-type');
+        if (contentType) res.setHeader('content-type', contentType);
+
+        let totalSize = req.headers.get('content-length');
+        if (req.headers.has('content-range')) {
+            const range = req.headers.get('content-range');
+            const rangeSize = range.split("/")?.[1];
+            if (rangeSize) totalSize = rangeSize;
         }
+        if (totalSize) res.setHeader('content-length', totalSize);
 
         pipe(stream, res, cleanup);
     } catch {
@@ -175,7 +181,7 @@ export async function probeInternalTunnel(streamInfo) {
         };
 
         if (streamInfo.isHLS) {
-            return probeInternalHLSTunnel({
+            return await probeInternalHLSTunnel({
                 ...streamInfo,
                 signal,
                 headers

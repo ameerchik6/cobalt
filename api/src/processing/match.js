@@ -1,4 +1,5 @@
 import { strict as assert } from "node:assert";
+import { logger } from "../util/logger.js";
 import { ProxyAgent } from "undici";
 
 import { env } from "../config.js";
@@ -40,6 +41,13 @@ let freebind;
 export default async function match({ host, patternMatch, params, authType, retryCount = 0 }) {
     const { url } = params;
     assert(url instanceof URL);
+
+    const log = logger.child({
+        module: "match",
+        service: host,
+        retryCount,
+    });
+
     let dispatcher, requestIP, proxyToUse;
 
     if (env.freebindCIDR) {
@@ -92,6 +100,8 @@ export default async function match({ host, patternMatch, params, authType, retr
                 }
             });
         }
+
+        log.debug("Matched service");
 
         // youtubeHLS will be fully removed in the future
         let youtubeHLS = params.youtubeHLS;
@@ -324,6 +334,7 @@ export default async function match({ host, patternMatch, params, authType, retr
         }
 
         if (r.error && r.critical) {
+            log.error({ code: r.error }, "Critical error");
             return createResponse("critical", {
                 code: `error.api.${r.error}`,
             })
@@ -384,7 +395,8 @@ export default async function match({ host, patternMatch, params, authType, retr
             alwaysProxy: params.alwaysProxy || localProcessing === "forced",
             localProcessing,
         })
-    } catch {
+    } catch (err) {
+        log.error({ err }, "Unhandled error");
         return createResponse("error", {
             code: "error.api.fetch.critical",
             context: {
